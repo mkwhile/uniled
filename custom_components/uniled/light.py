@@ -12,7 +12,6 @@ import voluptuous as vol
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_COLOR_MODE,
-    ATTR_COLOR_TEMP,
     ATTR_COLOR_TEMP_KELVIN,
     ATTR_EFFECT,
     ATTR_RGB_COLOR,
@@ -38,6 +37,8 @@ from homeassistant.util.color import (
     color_temperature_to_rgbww,
     rgbww_to_color_temperature,
 )
+
+ATTR_COLOR_TEMP = "color_temp"
 
 from .entity import (
     AddEntitiesCallback,
@@ -144,7 +145,11 @@ class UniledLightEntity(
     def color_mode(self) -> ColorMode | str | None:
         """Return the color mode of the light."""
         if self.channel.has(ATTR_COLOR_MODE):
-            return self.channel.get(ATTR_COLOR_MODE, ColorMode.ONOFF)
+            mode = self.channel.get(ATTR_COLOR_MODE, ColorMode.ONOFF)
+            modes = self.supported_color_modes
+            if isinstance(modes, set) and modes and mode not in modes:
+                return ColorMode.RGB if ColorMode.RGB in modes else next(iter(modes))
+            return mode
         if not self._attr_color_mode:
             supported = self.supported_color_modes()
             if supported and len(supported) and not self._attr_color_mode:
@@ -155,6 +160,11 @@ class UniledLightEntity(
     def supported_color_modes(self) -> set[ColorMode] | set[str] | None:
         """Supported color modes."""
         modes = self.__supported_color_modes
+        if isinstance(modes, set) and len(modes) > 1:
+            # HA rejects BRIGHTNESS/ONOFF combined with other color modes
+            modes = {
+                m for m in modes if m not in (ColorMode.BRIGHTNESS, ColorMode.ONOFF)
+            } or modes
         if not isinstance(modes, set):
             _LOGGER.warning("%s: Modes: %s is not a set!", self.device.name, modes)
         return modes
